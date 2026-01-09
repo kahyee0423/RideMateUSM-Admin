@@ -12,8 +12,10 @@ import {
     UserCheck,
     Ticket,
     DollarSign,
-    AlertCircle
+    AlertCircle,
+    Calendar
 } from "lucide-react";
+import { format, subDays, eachDayOfInterval, startOfDay, isSameDay } from "date-fns";
 import {
     XAxis,
     YAxis,
@@ -55,6 +57,7 @@ const Dashboard = () => {
     });
     const [weeklyTrends, setWeeklyTrends] = useState([]);
     const [topRoutes, setTopRoutes] = useState([]);
+    const [daysRange, setDaysRange] = useState(7);
 
     useEffect(() => {
         // Real-time listeners for stats
@@ -69,8 +72,21 @@ const Dashboard = () => {
 
         const unsubTickets = onSnapshot(collection(db, "tickets"), (snapshot) => {
             let scheduled = 0, completed = 0, cancelled = 0, revenue = 0;
-            const daysCount = { Mon: 0, Tue: 0, Wed: 0, Thu: 0, Fri: 0, Sat: 0, Sun: 0 };
             const routesCount = {};
+
+            // Initialize daysCount for the selected range
+            const today = new Date();
+            const startDate = subDays(today, daysRange - 1);
+            const dateRange = eachDayOfInterval({
+                start: startOfDay(startDate),
+                end: startOfDay(today)
+            });
+
+            const daysCount = {};
+            dateRange.forEach(date => {
+                const dateHeader = format(date, "dd MMM");
+                daysCount[dateHeader] = 0;
+            });
 
             snapshot.forEach(doc => {
                 const data = doc.data();
@@ -82,11 +98,14 @@ const Dashboard = () => {
                 }
                 if (data.status === "cancelled") cancelled++;
 
-                // Trends calculation (based on timeCreated)
+                // Trends calculation
                 const time = data.timeCreated?.toDate();
                 if (time) {
-                    const day = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][time.getDay()];
-                    daysCount[day]++;
+                    const ticketDate = startOfDay(time);
+                    const dateHeader = format(ticketDate, "dd MMM");
+                    if (daysCount.hasOwnProperty(dateHeader)) {
+                        daysCount[dateHeader]++;
+                    }
                 }
 
                 // Top Routes calculation
@@ -103,8 +122,11 @@ const Dashboard = () => {
             }));
 
             // Format trends for chart
-            const weekOrder = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-            setWeeklyTrends(weekOrder.map(day => ({ name: day, rides: daysCount[day] })));
+            const trends = dateRange.map(date => {
+                const dateHeader = format(date, "dd MMM");
+                return { name: dateHeader, rides: daysCount[dateHeader] };
+            });
+            setWeeklyTrends(trends);
 
             // Format top routes
             const sortedRoutes = Object.entries(routesCount)
@@ -133,7 +155,7 @@ const Dashboard = () => {
             unsubPending();
             unsubReports();
         };
-    }, []);
+    }, [daysRange]);
 
     return (
         <div>
@@ -154,7 +176,29 @@ const Dashboard = () => {
 
             <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 1fr', gap: '2rem', marginBottom: '2rem' }}>
                 <div className="card">
-                    <h3 style={{ marginBottom: '1.5rem' }}>Weekly Ride Trends</h3>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+                        <h3 style={{ margin: 0 }}>Ride Trends</h3>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                            <Calendar size={16} color="var(--text-secondary)" />
+                            <select
+                                value={daysRange}
+                                onChange={(e) => setDaysRange(parseInt(e.target.value))}
+                                style={{
+                                    backgroundColor: 'var(--bg-main)',
+                                    color: 'var(--text-primary)',
+                                    border: '1px solid var(--border-color)',
+                                    borderRadius: '0.4rem',
+                                    padding: '0.2rem 0.5rem',
+                                    fontSize: '0.875rem'
+                                }}
+                            >
+                                <option value={7}>Last 7 Days</option>
+                                <option value={14}>Last 14 Days</option>
+                                <option value={30}>Last 30 Days</option>
+                                <option value={90}>Last 90 Days</option>
+                            </select>
+                        </div>
+                    </div>
                     <div style={{ height: '300px' }}>
                         <ResponsiveContainer width="100%" height="100%">
                             <LineChart data={weeklyTrends}>
