@@ -16,6 +16,25 @@ import {
 } from "lucide-react";
 import { format } from "date-fns";
 
+const convertImageUrl = (url) => {
+    if (!url || typeof url !== 'string') return null;
+    if (url.startsWith('gs://')) {
+        try {
+            const bucketAndPath = url.replace('gs://', '');
+            const parts = bucketAndPath.split('/');
+            if (parts.length < 2) return null;
+            const bucket = parts[0];
+            const path = parts.slice(1).join('/');
+            const encodedPath = encodeURIComponent(path);
+            return `https://firebasestorage.googleapis.com/v0/b/${bucket}/o/${encodedPath}?alt=media`;
+        } catch (e) {
+            console.error("Error converting image URL:", e);
+            return url;
+        }
+    }
+    return url;
+};
+
 const UserManagement = () => {
     const [users, setUsers] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -45,6 +64,22 @@ const UserManagement = () => {
         return () => unsub();
     }, []);
 
+    // Real-time listener for selected user details
+    useEffect(() => {
+        if (!isModalOpen || !selectedUser?.id) return;
+
+        const unsub = onSnapshot(doc(db, "users", selectedUser.id), (snapshot) => {
+            if (snapshot.exists()) {
+                setSelectedUser({
+                    id: snapshot.id,
+                    ...snapshot.data()
+                });
+            }
+        });
+
+        return () => unsub();
+    }, [isModalOpen, selectedUser?.id]);
+
     const filteredUsers = users.filter(user => {
         // Search Filter
         const searchLower = searchTerm.toLowerCase();
@@ -69,6 +104,7 @@ const UserManagement = () => {
     const fetchDetailView = async (user) => {
         setSelectedUser(user);
         setDriverDetails(null);
+        setIsModalOpen(true);
 
         if (user.driverStatus === 'approved' || user.role?.isDriver) {
             try {
@@ -81,7 +117,6 @@ const UserManagement = () => {
                 console.error("Error fetching driver details:", error);
             }
         }
-        setIsModalOpen(true);
     };
 
     const toggleDriverStatus = async (userId, currentStatus) => {
@@ -334,10 +369,19 @@ const UserManagement = () => {
                         </button>
 
                         <div style={{ display: 'flex', gap: '2rem', marginBottom: '2rem' }}>
-                            <div style={{ width: '80px', height: '80px', borderRadius: '50%', backgroundColor: '#3b82f6', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                                <span style={{ fontSize: '2rem', fontWeight: 'bold' }}>{selectedUser.name?.charAt(0)}</span>
+                            <div style={{ width: '100px', height: '100px', borderRadius: '50%', backgroundColor: '#3b82f6', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', border: '3px solid #3b82f6' }}>
+                                {selectedUser.profilePicture ? (
+                                    <img
+                                        src={convertImageUrl(selectedUser.profilePicture)}
+                                        alt={selectedUser.name}
+                                        style={{ width: '100%', height: '100%', objectFit: 'cover', cursor: 'pointer' }}
+                                        onClick={() => window.open(convertImageUrl(selectedUser.profilePicture), '_blank')}
+                                    />
+                                ) : (
+                                    <span style={{ fontSize: '2.5rem', fontWeight: 'bold', color: 'white' }}>{selectedUser.name?.charAt(0)}</span>
+                                )}
                             </div>
-                            <div>
+                            <div style={{ flexGrow: 1 }}>
                                 <h2 style={{ fontSize: '1.5rem', marginBottom: '0.5rem' }}>{selectedUser.name}</h2>
                                 <p style={{ color: 'var(--text-secondary)' }}>{selectedUser.email}</p>
                                 <div style={{ display: 'flex', gap: '1rem', marginTop: '1rem' }}>
@@ -360,6 +404,8 @@ const UserManagement = () => {
                                 </h3>
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
                                     <DetailItem label="Matric Number" value={selectedUser.matricNumber || selectedUser.userId} />
+                                    <DetailItem label="Phone" value={selectedUser.phone} />
+                                    <DetailItem label="Gender" value={selectedUser.gender} />
                                     <DetailItem label="School" value={selectedUser.school} />
                                     <DetailItem label="Joined Date" value={selectedUser.createdAt?.toDate ? format(selectedUser.createdAt.toDate(), "PPP") : "N/A"} />
                                 </div>
